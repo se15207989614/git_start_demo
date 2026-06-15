@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🔍 GitHub 仓库体检工具</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+  :root {
+    --bg: #0d1117;
+    --card: #161b22;
+    --border: #30363d;
+    --text: #c9d1d9;
+    --text2: #8b949e;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --orange: #d2991d;
+    --red: #f85149;
+    --purple: #a371f7;
+    --radius: 12px;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    line-height: 1.6;
+  }
+  /* ── Header ── */
+  .header {
+    text-align: center;
+    padding: 48px 20px 32px;
+    background: linear-gradient(180deg, #1a2332 0%, var(--bg) 100%);
+    border-bottom: 1px solid var(--border);
+  }
+  .header h1 { font-size: 2.2rem; margin-bottom: 8px; }
+  .header .subtitle { color: var(--text2); font-size: 1rem; }
+  .header .badge-row { margin-top: 12px; display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+  .badge {
+    display: inline-flex; align-items:center; gap:6px;
+    padding: 4px 12px; border-radius: 20px;
+    font-size: 0.82rem; border: 1px solid var(--border);
+    background: var(--card);
+  }
+  .badge.ai { border-color: var(--purple); color: var(--purple); }
+  .badge.ok { border-color: var(--green); color: var(--green); }
+  .badge.warn { border-color: var(--orange); color: var(--orange); }
+
+  /* ── Search ── */
+  .search-wrap {
+    max-width: 720px; margin: -20px auto 0; padding: 0 20px; position:relative; z-index:1;
+  }
+  .search-box {
+    display:flex; gap:12px;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 8px; padding-left: 20px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  }
+  .search-box input {
+    flex:1; background:none; border:none; outline:none;
+    color: var(--text); font-size: 1rem; min-width: 0;
+  }
+  .search-box input::placeholder { color: var(--text2); }
+  .search-box button {
+    padding: 12px 28px; border-radius: 8px; border:none;
+    background: var(--accent); color: #fff; font-size: 1rem; font-weight:600;
+    cursor:pointer; white-space:nowrap; transition: opacity 0.2s;
+  }
+  .search-box button:hover { opacity:0.85; }
+  .search-box button:disabled { opacity:0.5; cursor:not-allowed; }
+  .example-hint {
+    text-align:center; margin-top: 10px; font-size:0.82rem; color: var(--text2);
+  }
+  .example-hint a { color: var(--accent); cursor:pointer; text-decoration:none; }
+  .example-hint a:hover { text-decoration:underline; }
+
+  /* ── Container ── */
+  .container {
+    max-width: 1100px; margin: 0 auto; padding: 32px 20px 60px;
+  }
+
+  /* ── Loading ── */
+  .loading {
+    display:none; text-align:center; padding: 80px 20px;
+  }
+  .loading.active { display:block; }
+  .spinner {
+    width:48px; height:48px; margin:0 auto 20px;
+    border:4px solid var(--border); border-top-color: var(--accent);
+    border-radius:50%; animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .loading-text { color: var(--text2); font-size:0.95rem; }
+
+  /* ── Error ── */
+  .error {
+    display:none; text-align:center; padding:40px 20px;
+    background: #1f1315; border:1px solid #3d1f1f; border-radius: var(--radius);
+  }
+  .error.active { display:block; }
+  .error-icon { font-size:2.5rem; margin-bottom:12px; }
+  .error-msg { color: var(--red); font-size:1rem; }
+
+  /* ── Results ── */
+  .results { display:none; }
+  .results.active { display:block; }
+
+  /* Overview Cards */
+  .overview-grid {
+    display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px; margin-bottom: 24px;
+  }
+  .stat-card {
+    background: var(--card); border:1px solid var(--border);
+    border-radius: var(--radius); padding: 20px; text-align:center;
+    transition: transform 0.2s, border-color 0.2s;
+  }
+  .stat-card:hover { transform: translateY(-2px); border-color: var(--accent); }
+  .stat-card .icon { font-size:1.5rem; margin-bottom:6px; }
+  .stat-card .value { font-size:1.8rem; font-weight:700; color: var(--accent); }
+  .stat-card .label { font-size:0.85rem; color: var(--text2); margin-top:4px; }
+
+  /* Info Section */
+  .info-section {
+    background: var(--card); border:1px solid var(--border);
+    border-radius: var(--radius); padding: 24px; margin-bottom:24px;
+  }
+  .info-section .repo-name { font-size:1.3rem; font-weight:600; margin-bottom:8px; }
+  .info-section .repo-name a { color: var(--accent); text-decoration:none; }
+  .info-section .repo-desc { color: var(--text2); margin-bottom:12px; line-height:1.6; }
+  .info-meta {
+    display:flex; flex-wrap:wrap; gap:16px; font-size:0.88rem; color: var(--text2);
+  }
+  .info-meta span { display:flex; align-items:center; gap:4px; }
+  .topics { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+  .topic-tag {
+    padding: 3px 10px; border-radius: 12px; font-size:0.78rem;
+    background: #1c2a3d; color: var(--accent); border: 1px solid rgba(88,166,255,0.2);
+  }
+
+  /* Charts Grid */
+  .charts-grid {
+    display:grid; grid-template-columns: 1fr 1fr;
+    gap: 16px; margin-bottom: 24px;
+  }
+  @media (max-width: 768px) { .charts-grid { grid-template-columns: 1fr; } }
+  .chart-panel {
+    background: var(--card); border:1px solid var(--border);
+    border-radius: var(--radius); padding: 20px;
+  }
+  .chart-panel h3 { font-size:1rem; margin-bottom:16px; color: var(--text2); }
+  .chart-container { width:100%; height:300px; }
+
+  /* Score Card */
+  .score-section { margin-bottom:24px; }
+  .score-header { display:flex; align-items:center; gap:16px; margin-bottom:8px; }
+  .score-circle {
+    width:80px; height:80px; border-radius:50%; display:flex;
+    align-items:center; justify-content:center; font-size:1.6rem; font-weight:800;
+    border: 4px solid;
+  }
+  .score-circle.grade-a { color: var(--green); border-color: var(--green); background: rgba(63,185,80,0.1); }
+  .score-circle.grade-b { color: var(--accent); border-color: var(--accent); background: rgba(88,166,255,0.1); }
+  .score-circle.grade-c { color: var(--orange); border-color: var(--orange); background: rgba(210,153,29,0.1); }
+  .score-circle.grade-d { color: var(--red); border-color: var(--red); background: rgba(248,81,73,0.1); }
+  .score-meta h3 { font-size:1.1rem; }
+  .score-meta .summary { color: var(--text2); font-size:0.9rem; margin-top:4px; }
+  .score-badge {
+    display:inline-flex; align-items:center; gap:4px;
+    padding: 4px 10px; border-radius:6px; font-size:0.78rem; font-weight:600;
+  }
+  .score-badge.ai { background: rgba(163,113,247,0.15); color: var(--purple); }
+  .score-badge.heuristic { background: rgba(139,148,158,0.15); color: var(--text2); }
+
+  /* Dimension bars */
+  .dimensions { margin-top:20px; }
+  .dim-row {
+    display:flex; align-items:center; gap:12px; margin-bottom:10px;
+  }
+  .dim-label { width:100px; font-size:0.88rem; color: var(--text2); text-align:right; flex-shrink:0; }
+  .dim-bar-wrap { flex:1; height:8px; background: rgba(255,255,255,0.05); border-radius:4px; overflow:hidden; }
+  .dim-bar { height:100%; border-radius:4px; transition: width 0.6s ease; }
+  .dim-val { width:36px; font-size:0.82rem; font-weight:600; text-align:center; }
+
+  /* AI Section */
+  .ai-section {
+    background: linear-gradient(135deg, #1c1830 0%, #161b22 100%);
+    border:1px solid rgba(163,113,247,0.3); border-radius: var(--radius);
+    padding: 24px; margin-top:24px;
+  }
+  .ai-section h3 { color: var(--purple); margin-bottom:16px; display:flex; align-items:center; gap:8px; }
+  .pro-cons { display:grid; grid-template-columns: 1fr 1fr; gap:16px; margin-top:16px; }
+  @media (max-width: 768px) { .pro-cons { grid-template-columns: 1fr; } }
+  .pro-list, .con-list { font-size:0.9rem; }
+  .pro-list li, .con-list li { margin-bottom:6px; }
+  .pro-list li::marker { content:'✅ '; }
+  .con-list li::marker { content:'⚠️ '; }
+
+  /* Contributors */
+  .contributors-grid {
+    display:flex; flex-wrap:wrap; gap:12px; margin-top:12px;
+  }
+  .contributor {
+    display:flex; align-items:center; gap:8px;
+    font-size:0.85rem; color: var(--text2);
+  }
+  .contributor img { width:28px; height:28px; border-radius:50%; border:2px solid var(--border); }
+  .contributor strong { color: var(--text); }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<header class="header">
+  <h1>🔍 GitHub 仓库体检工具</h1>
+  <p class="subtitle">输入任意公开 GitHub 仓库地址，一键分析项目健康度</p>
+  <div class="badge-row" id="statusBadges">
+    <span class="badge warn" id="badgeGithub">⏳ 检测 GitHub 连接...</span>
+    <span class="badge warn" id="badgeAI">⏳ 检测 AI 评分...</span>
+  </div>
+</header>
+
+<!-- Search -->
+<div class="search-wrap">
+  <div class="search-box">
+    <input id="repoUrl" type="text" placeholder="输入 GitHub 仓库 URL，如 https://github.com/facebook/react"
+      autocomplete="off" />
+    <button id="analyzeBtn" onclick="analyze()">🔬 开始分析</button>
+  </div>
+  <p class="example-hint">
+    试试：
+    <a onclick="quickAnalyze('https://github.com/facebook/react')">React</a> ·
+    <a onclick="quickAnalyze('https://github.com/tensorflow/tensorflow')">TensorFlow</a> ·
+    <a onclick="quickAnalyze('https://github.com/vuejs/core')">Vue</a> ·
+    <a onclick="quickAnalyze('https://github.com/rust-lang/rust')">Rust</a>
+  </p>
+</div>
+
+<!-- Loading -->
+<div class="loading" id="loading">
+  <div class="spinner"></div>
+  <p class="loading-text">正在分析仓库，请稍候…</p>
+</div>
+
+<!-- Error -->
+<div class="error" id="errorBlock">
+  <div class="error-icon">😞</div>
+  <p class="error-msg" id="errorMsg"></p>
+</div>
+
+<!-- Results -->
+<div class="container">
+  <div class="results" id="results"></div>
+</div>
+
+<script>
+// ── State ──
+let charts = {};
+
+// ── Init ──
+document.addEventListener('DOMContentLoaded', () => {
+  checkStatus();
+  document.getElementById('repoUrl').addEventListener('keydown', e => {
+    if (e.key === 'Enter') analyze();
+  });
+});
+
+async function checkStatus() {
+  try {
+    const res = await fetch('/api/health');
+    const d = await res.json();
+    document.getElementById('badgeGithub').innerHTML = '✅ GitHub API 就绪';
+    document.getElementById('badgeGithub').className = 'badge ok';
+    document.getElementById('badgeAI').innerHTML = d.aiAvailable
+      ? '🤖 AI 评分已启用'
+      : '⚡ AI 评分未启用（可选）';
+    document.getElementById('badgeAI').className = d.aiAvailable ? 'badge ai' : 'badge warn';
+  } catch {
+    document.getElementById('badgeGithub').innerHTML = '❌ 服务异常';
+    document.getElementById('badgeGithub').className = 'badge warn';
+  }
+}
+
+function quickAnalyze(url) {
+  document.getElementById('repoUrl').value = url;
+  analyze();
+}
+
+// ── Analyze ──
+async function analyze() {
+  const url = document.getElementById('repoUrl').value.trim();
+  if (!url) return;
+
+  // Reset UI
+  hideAll();
+  document.getElementById('loading').classList.add('active');
+  document.getElementById('analyzeBtn').disabled = true;
+
+  try {
+    const res = await fetch('/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || '分析失败');
+
+    renderResults(data);
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    document.getElementById('loading').classList.remove('active');
+    document.getElementById('analyzeBtn').disabled = false;
+  }
+}
+
+function hideAll() {
+  document.getElementById('loading').classList.remove('active');
+  document.getElementById('errorBlock').classList.remove('active');
+  document.getElementById('results').classList.remove('active');
+}
+
+function showError(msg) {
+  hideAll();
+  document.getElementById('errorMsg').textContent = msg;
+  document.getElementById('errorBlock').classList.add('active');
+}
+
+// ── Render ──
+function renderResults(data) {
+  hideAll();
+  const el = document.getElementById('results');
+  el.classList.add('active');
+
+  const gradeClass = data.healthScore.grade.startsWith('A') ? 'grade-a'
+    : data.healthScore.grade.startsWith('B') ? 'grade-b'
+    : data.healthScore.grade.startsWith('C') ? 'grade-c' : 'grade-d';
+
+  const aiBadge = data.aiScore
+    ? '<span class="score-badge ai">🤖 AI 评分</span>'
+    : '<span class="score-badge heuristic">📊 启发式评分</span>';
+
+  el.innerHTML = `
+    <!-- Info -->
+    <div class="info-section">
+      <div class="repo-name">
+        <a href="${data.url}" target="_blank">${data.fullName}</a>
+      </div>
+      <p class="repo-desc">${esc(data.description || '暂无项目描述')}</p>
+      <div class="info-meta">
+        <span>📅 创建: ${fmtDate(data.createdAt)}</span>
+        <span>🔄 更新: ${fmtDate(data.updatedAt)}</span>
+        <span>🌿 分支: ${data.defaultBranch}</span>
+        <span>📄 许可: ${data.license}</span>
+      </div>
+      ${data.topics.length ? `<div class="topics">${data.topics.map(t => `<span class="topic-tag">${esc(t)}</span>`).join('')}</div>` : ''}
+    </div>
+
+    <!-- Overview Stats -->
+    <div class="overview-grid">
+      <div class="stat-card">
+        <div class="icon">⭐</div>
+        <div class="value" id="statStars">${fmtNum(data.stars)}</div>
+        <div class="label">Stars</div>
+      </div>
+      <div class="stat-card">
+        <div class="icon">🍴</div>
+        <div class="value">${fmtNum(data.forks)}</div>
+        <div class="label">Forks</div>
+      </div>
+      <div class="stat-card">
+        <div class="icon">📝</div>
+        <div class="value">${fmtNum(data.openIssues)}</div>
+        <div class="label">Open Issues</div>
+      </div>
+      <div class="stat-card">
+        <div class="icon">👥</div>
+        <div class="value">${data.contributors.length}+</div>
+        <div class="label">贡献者</div>
+      </div>
+      <div class="stat-card">
+        <div class="icon">👀</div>
+        <div class="value">${fmtNum(data.watchers)}</div>
+        <div class="label">Watchers</div>
+      </div>
+    </div>
+
+    <!-- Score -->
+    <div class="score-section info-section">
+      <div class="score-header">
+        <div class="score-circle ${gradeClass}">${data.healthScore.grade}</div>
+        <div class="score-meta">
+          <h3>健康度评分: ${data.healthScore.total}/100 ${aiBadge}</h3>
+          <p class="summary">
+            ${data.aiScore?.summary || generateSummary(data.healthScore)}
+          </p>
+        </div>
+      </div>
+      <div class="dimensions" id="dimensions"></div>
+    </div>
+
+    <!-- Charts -->
+    <div class="charts-grid">
+      <div class="chart-panel">
+        <h3>📊 编程语言分布</h3>
+        <div class="chart-container" id="chartLang"></div>
+      </div>
+      <div class="chart-panel">
+        <h3>📈 健康度雷达图</h3>
+        <div class="chart-container" id="chartRadar"></div>
+      </div>
+      ${data.weeklyCommits.length ? `
+      <div class="chart-panel" style="grid-column: 1/-1;">
+        <h3>📅 周提交活动（近一年）</h3>
+        <div class="chart-container" id="chartCommits" style="height:320px;"></div>
+      </div>
+      ` : ''}
+    </div>
+
+    ${data.aiScore ? renderAISection(data.aiScore) : ''}
+
+    ${data.contributors.length ? renderContributors(data.contributors) : ''}
+  `;
+
+  // Render charts after DOM update
+  requestAnimationFrame(() => {
+    renderDimensions(data.healthScore);
+    renderLangChart(data.langDistribution);
+    renderRadarChart(data.healthScore);
+    if (data.weeklyCommits.length) renderCommitChart(data.weeklyCommits);
+  });
+
+  // Animate score
+  setTimeout(() => {
+    const s = document.getElementById('statStars');
+    if (s) animateValue(s, 0, data.stars, 1000);
+  }, 200);
+}
+
+function esc(s) {
+  const div = document.createElement('div');
+  div.textContent = s;
+  return div.innerHTML;
+}
+
+function fmtNum(n) {
+  if (n >= 1000000) return (n/1000000).toFixed(1) + 'M';
+  if (n >= 1000) return (n/1000).toFixed(1) + 'k';
+  return String(n);
+}
+
+function fmtDate(d) {
+  if (!d) return '未知';
+  return new Date(d).toLocaleDateString('zh-CN');
+}
+
+function generateSummary(score) {
+  if (score.total >= 80) return '这是一个非常健康的开源项目，社区活跃，维护良好。';
+  if (score.total >= 60) return '项目整体状态不错，有一些改进空间。';
+  if (score.total >= 40) return '项目处于中等水平，建议关注维护状态。';
+  return '项目需要更多关注，活跃度和文档都有提升空间。';
+}
+
+// ── Dimensions Bars ──
+function renderDimensions(score) {
+  const el = document.getElementById('dimensions');
+  if (!el) return;
+  const dims = score.dimensions;
+  const labels = { popularity:'🔥 热度', community:'👥 社区', maintenance:'🔄 维护', documentation:'📖 文档', maturity:'🧬 成熟度' };
+  el.innerHTML = Object.entries(dims).map(([k, v]) => {
+    const pct = Math.round(v); // each dimension is already 0-30/0-20, normalize for display
+    const max = k === 'popularity' ? 30 : k === 'maintenance' ? 20 : k === 'community' ? 20 : k === 'documentation' ? 15 : 15;
+    const barPct = Math.round((v / max) * 100);
+    return `
+      <div class="dim-row">
+        <div class="dim-label">${labels[k] || k}</div>
+        <div class="dim-bar-wrap">
+          <div class="dim-bar" style="width:${barPct}%; background: ${barPct > 70 ? '#3fb950' : barPct > 40 ? '#58a6ff' : '#d2991d'};"></div>
+        </div>
+        <div class="dim-val">${v}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ── AI Section ──
+function renderAISection(ai) {
+  return `
+    <div class="ai-section">
+      <h3>🤖 AI 深度分析</h3>
+      <p style="color:var(--text2);margin-bottom:16px;">${ai.summary}</p>
+      <div class="dimensions" id="aiDims"></div>
+      <div class="pro-cons">
+        <div class="pro-list">
+          <strong style="color:var(--green)">✅ 优点</strong>
+          <ul style="margin-top:8px;">${(ai.pros||[]).map(p => `<li>${esc(p)}</li>`).join('')}</ul>
+        </div>
+        <div class="con-list">
+          <strong style="color:var(--orange)">⚠️ 改进建议</strong>
+          <ul style="margin-top:8px;">${(ai.cons||[]).map(c => `<li>${esc(c)}</li>`).join('')}</ul>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ── Contributors ──
+function renderContributors(contributors) {
+  return `
+    <div class="info-section" style="margin-top:24px;">
+      <h3 style="margin-bottom:12px;">👥 贡献者 TOP ${contributors.length}</h3>
+      <div class="contributors-grid">
+        ${contributors.map(c => `
+          <div class="contributor">
+            <img src="${c.avatar}&s=40" alt="${c.login}" loading="lazy" />
+            <strong>${c.login}</strong>
+            <span>${c.contributions} commits</span>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+// ── ECharts Renderers ──
+function renderLangChart(langs) {
+  disposeChart('chartLang');
+  const el = document.getElementById('chartLang');
+  if (!el || !langs.length) return;
+  const ch = echarts.init(el);
+  charts.chartLang = ch;
+
+  const colors = ['#58a6ff','#3fb950','#d2991d','#f85149','#a371f7','#79c0ff','#56d364','#e3b341','#ff7b72','#d2a8ff'];
+  ch.setOption({
+    tooltip: { trigger:'item', formatter:'{b}: {c}%' },
+    series: [{
+      type:'pie', radius:['45%','75%'], center:['50%','50%'],
+      itemStyle: { borderRadius:6, borderColor:'#0d1117', borderWidth:3 },
+      label: { color:'#8b949e', fontSize:12 },
+      data: langs.slice(0,8).map((l,i) => ({ value: l.percentage, name: l.name, itemStyle:{color:colors[i%colors.length]} })),
+    }]
+  });
+}
+
+function renderRadarChart(score) {
+  disposeChart('chartRadar');
+  const el = document.getElementById('chartRadar');
+  if (!el) return;
+  const ch = echarts.init(el);
+  charts.chartRadar = ch;
+
+  const dims = score.dimensions;
+  // Normalize to 0-100
+  const maxVals = { popularity:30, community:20, maintenance:20, documentation:15, maturity:15 };
+  const labels = { popularity:'热度', community:'社区', maintenance:'维护', documentation:'文档', maturity:'成熟度' };
+
+  ch.setOption({
+    tooltip: {},
+    radar: {
+      indicator: Object.entries(dims).map(([k,v]) => ({
+        name: labels[k]||k, max: 100
+      })),
+      axisName: { color:'#8b949e', fontSize:11 },
+      splitArea: { areaStyle:{color:['rgba(88,166,255,0.02)','rgba(88,166,255,0.04)']} },
+      splitLine: { lineStyle:{color:'rgba(255,255,255,0.08)'} },
+      axisLine: { lineStyle:{color:'rgba(255,255,255,0.08)'} },
+    },
+    series: [{
+      type:'radar',
+      data: [{
+        value: Object.entries(dims).map(([k,v]) => Math.round((v/(maxVals[k]||20))*100)),
+        name:'健康度',
+        areaStyle: { color:'rgba(88,166,255,0.15)' },
+        lineStyle: { color:'#58a6ff', width:2 },
+        itemStyle: { color:'#58a6ff' },
+      }],
+    }]
+  });
+}
+
+function renderCommitChart(weekly) {
+  disposeChart('chartCommits');
+  const el = document.getElementById('chartCommits');
+  if (!el) return;
+  const ch = echarts.init(el);
+  charts.chartCommits = ch;
+
+  ch.setOption({
+    tooltip: { trigger:'axis' },
+    grid: { left:50, right:20, top:20, bottom:30 },
+    xAxis: { type:'category', data: weekly.map(w=>w.week.slice(5)), axisLabel:{color:'#8b949e',fontSize:10,rotate:45} },
+    yAxis: { type:'value', axisLabel:{color:'#8b949e'}, splitLine:{lineStyle:{color:'rgba(255,255,255,0.05)'}} },
+    series: [{
+      type:'bar',
+      data: weekly.map(w=>w.total),
+      itemStyle: { color:'#58a6ff', borderRadius:[4,4,0,0] },
+      emphasis: { itemStyle:{color:'#79c0ff'} },
+    }]
+  });
+}
+
+function disposeChart(key) {
+  if (charts[key]) { charts[key].dispose(); delete charts[key]; }
+}
+
+function animateValue(el, start, end, duration) {
+  const startTime = Date.now();
+  function step() {
+    const elapsed = Date.now() - startTime;
+    const progress = Math.min(elapsed / duration, 1);
+    const current = Math.round(start + (end - start) * progress);
+    el.textContent = fmtNum(current);
+    if (progress < 1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+// Resize handler
+window.addEventListener('resize', () => {
+  Object.values(charts).forEach(c => c?.resize());
+});
+</script>
+</body>
+</html>

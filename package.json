@@ -1,0 +1,16 @@
+{
+  "name": "github-health-check",
+  "version": "1.0.0",
+  "description": "GitHub 仓库体检工具 - 分析仓库健康度并可视化展示",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
